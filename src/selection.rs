@@ -387,6 +387,16 @@ fn write_osc52_bytes_with_match(
     }
 }
 
+/// Write a user selection copy: the system clipboard (or OSC 52), and on Linux
+/// also the PRIMARY selection so middle-click paste sees the same text.
+pub fn write_selection_bytes(bytes: &[u8]) -> bool {
+    let written = write_osc52_bytes(bytes);
+    if !should_prefer_osc52() {
+        crate::platform::write_primary_selection(bytes);
+    }
+    written
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

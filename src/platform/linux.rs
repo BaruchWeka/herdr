@@ -862,6 +862,17 @@ pub fn write_clipboard(bytes: &[u8]) -> bool {
     false
 }
 
+/// Copy bytes to the X11/Wayland PRIMARY selection so middle-click paste sees them.
+pub fn write_primary_selection(bytes: &[u8]) -> bool {
+    let deadline = std::time::Instant::now() + clipboard::TIMEOUT;
+    for command in primary_selection_commands() {
+        if run_clipboard_command_until(&command, bytes, deadline) {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn read_clipboard_text() -> Option<String> {
     let deadline = std::time::Instant::now() + clipboard::TIMEOUT;
     for command in read_clipboard_text_commands() {
@@ -1065,6 +1076,30 @@ fn clipboard_commands() -> Vec<ClipboardCommand> {
         commands.push(ClipboardCommand {
             program: "xsel",
             args: &["--clipboard", "--input"],
+        });
+    }
+
+    commands
+}
+
+fn primary_selection_commands() -> Vec<ClipboardCommand> {
+    let mut commands = Vec::new();
+
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        commands.push(ClipboardCommand {
+            program: "wl-copy",
+            args: &["--primary", "--type", "text/plain;charset=utf-8"],
+        });
+    }
+
+    if std::env::var_os("DISPLAY").is_some() {
+        commands.push(ClipboardCommand {
+            program: "xclip",
+            args: &["-selection", "primary", "-in"],
+        });
+        commands.push(ClipboardCommand {
+            program: "xsel",
+            args: &["--primary", "--input"],
         });
     }
 
@@ -1959,6 +1994,123 @@ mod tests {
         assert_eq!(commands.len(), 2);
         assert_eq!(commands[0].program, "xclip");
         assert_eq!(commands[1].program, "xsel");
+    }
+
+    #[test]
+    fn primary_selection_commands_prefer_wayland_when_available() {
+        let _guard = env_lock().lock().unwrap();
+        unsafe {
+            std::env::set_var("WAYLAND_DISPLAY", "wayland-0");
+            std::env::remove_var("DISPLAY");
+        }
+        let commands = primary_selection_commands();
+        assert_eq!(commands.len(), 1);
+        assert_eq!(commands[0].program, "wl-copy");
+        assert!(commands[0].args.contains(&"--primary"));
+    }
+
+    #[test]
+    fn primary_selection_commands_include_x11_fallbacks() {
+        let _guard = env_lock().lock().unwrap();
+        unsafe {
+            std::env::remove_var("WAYLAND_DISPLAY");
+            std::env::set_var("DISPLAY", ":0");
+        }
+        let commands = primary_selection_commands();
+        assert_eq!(commands.len(), 2);
+        assert_eq!(commands[0].program, "xclip");
+        assert_eq!(commands[0].args, &["-selection", "primary", "-in"][..]);
+        assert_eq!(commands[1].program, "xsel");
+        assert_eq!(commands[1].args, &["--primary", "--input"][..]);
+    }
+
+    #[test]
+    fn write_primary_selection_targets_primary_via_x11_fallback() {
+        use std::ffi::OsString;
+        use std::os::unix::fs::PermissionsExt;
+        use std::path::PathBuf;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        struct Cleanup {
+            old_path: Option<OsString>,
+            old_wayland_display: Option<OsString>,
+            old_display: Option<OsString>,
+            temp_dir: PathBuf,
+        }
+
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                unsafe {
+                    match self.old_path.take() {
+                        Some(value) => std::env::set_var("PATH", value),
+                        None => std::env::remove_var("PATH"),
+                    }
+                    match self.old_wayland_display.take() {
+                        Some(value) => std::env::set_var("WAYLAND_DISPLAY", value),
+                        None => std::env::remove_var("WAYLAND_DISPLAY"),
+                    }
+                    match self.old_display.take() {
+                        Some(value) => std::env::set_var("DISPLAY", value),
+                        None => std::env::remove_var("DISPLAY"),
+                    }
+                    std::env::remove_var("HERDR_TEST_XCLIP_PAYLOAD");
+                    std::env::remove_var("HERDR_TEST_XCLIP_ARGS");
+                }
+                let _ = std::fs::remove_dir_all(&self.temp_dir);
+            }
+        }
+
+        let _guard = env_lock().lock().unwrap();
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system time should follow unix epoch")
+            .as_nanos();
+        let temp_dir = std::env::temp_dir().join(format!(
+            "herdr-primary-xclip-{}-{unique}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&temp_dir).expect("temp dir should be created");
+        let cleanup = Cleanup {
+            old_path: std::env::var_os("PATH"),
+            old_wayland_display: std::env::var_os("WAYLAND_DISPLAY"),
+            old_display: std::env::var_os("DISPLAY"),
+            temp_dir: temp_dir.clone(),
+        };
+        let payload = temp_dir.join("xclip-payload");
+        let args = temp_dir.join("xclip-args");
+        let fake_xclip = temp_dir.join("xclip");
+        std::fs::write(
+            &fake_xclip,
+            "#!/bin/sh\nprintf '%s ' \"$@\" > \"$HERDR_TEST_XCLIP_ARGS\"\n/bin/cat > \"$HERDR_TEST_XCLIP_PAYLOAD\"\n",
+        )
+        .expect("fake xclip should be written");
+        let mut permissions = std::fs::metadata(&fake_xclip)
+            .expect("fake xclip metadata")
+            .permissions();
+        permissions.set_mode(0o700);
+        std::fs::set_permissions(&fake_xclip, permissions)
+            .expect("fake xclip should be executable");
+
+        unsafe {
+            std::env::set_var("PATH", &temp_dir);
+            std::env::remove_var("WAYLAND_DISPLAY");
+            std::env::set_var("DISPLAY", ":0");
+            std::env::set_var("HERDR_TEST_XCLIP_PAYLOAD", &payload);
+            std::env::set_var("HERDR_TEST_XCLIP_ARGS", &args);
+        }
+
+        assert!(write_primary_selection(b"primary text"));
+        assert_eq!(
+            std::fs::read(&payload).expect("xclip should record stdin"),
+            b"primary text"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&args)
+                .expect("xclip should record args")
+                .trim(),
+            "-selection primary -in"
+        );
+        drop(cleanup);
     }
 
     #[test]

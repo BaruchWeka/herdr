@@ -475,6 +475,12 @@ pub struct ClipboardCommand {
     pub args: &'static [&'static str],
 }
 
+/// Unsupported outside Linux: only X11/Wayland have a PRIMARY selection.
+#[cfg(not(target_os = "linux"))]
+pub fn write_primary_selection(_bytes: &[u8]) -> bool {
+    false
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClipboardImage {
     pub bytes: Vec<u8>,
