@@ -1,7 +1,7 @@
 id = "claude"
-version = "2026.10.11.1"
+version = "2026.11.06.1"
 min_engine_version = 2
-updated_at = "2026-10-11T00:00:00Z"
+updated_at = "2026-11-06T00:00:00Z"
 aliases = ["claude-code"]
 
 [[rules]]
@@ -31,6 +31,51 @@ priority = 965
 region = "last_non_empty_above_prompt_box"
 visible_working = true
 line_regex = ['^\s*[\x{002A}\x{00B7}\x{2722}\x{2736}\x{273B}\x{273D}]\s+Waiting for [1-9]\d* background agents? to finish\s*$']
+
+[[rules]]
+id = "background_monitor_working"
+state = "working"
+priority = 965
+region = "above_prompt_box"
+visible_working = true
+# Latest turn summary while a Monitor task is still pending, e.g.
+# "✻ Worked for 7s · done 11:25 AM · 1 monitor still running". Recap (※), indented,
+# and idle-compaction/background-task notices may follow; a later reply ends the match.
+regex = ['(?m)^[\x{002A}\x{00B7}\x{2722}\x{2736}\x{273B}\x{273D}][ \t]+\S[^\n]*·[ \t]+[1-9]\d* monitors? still running[ \t]*(?:\n(?:[ \t※❯─][^\n]*|●[ \t]+(?:Compacted while idle|Task [^\n]* completed in background)[^\n]*)?)*\z']
+
+[[rules]]
+id = "session_crons_working"
+state = "working"
+priority = 965
+region = "after_last_horizontal_rule"
+visible_working = true
+# Footer line from the local session-crons Claude mod, rendered below the prompt box,
+# e.g. "⚠ session-crons: crons:1 next:09:17 in:20h38m". crons:0 means nothing scheduled.
+line_regex = ['^\s*\x{26A0}\s+session-crons:\s+crons:[1-9]\d*(?:\s|$)']
+
+[[rules]]
+id = "pending_question_blocked"
+state = "blocked"
+# Above background monitor/cron working (965): a pending ask needs the user more.
+priority = 967
+region = "above_prompt_box"
+# The finished turn's last line contains a question ("?" at the end or before a space,
+# so URL query strings don't count), followed by the column-zero
+# "✻ <Verb> for … · done …" summary. After it only indented, recap (※) or
+# local-command (❯) lines may follow, plus the idle-compaction and background-task-done
+# notices; any other reply or summary at column zero ends the match.
+regex = ['\?(?:[ \t][^\n]*)?\n(?:[ \t]*\n)*[\x{002A}\x{00B7}\x{2722}\x{2736}\x{273B}\x{273D}][ \t]+\S+ for [^\n]*(?:\n(?:[ \t※❯─][^\n]*|●[ \t]+(?:Compacted while idle|Task [^\n]* completed in background)[^\n]*)?)*\z']
+
+[[rules]]
+id = "pending_decision_blocked"
+state = "blocked"
+# Above background monitor/cron working (965): a pending ask needs the user more.
+priority = 967
+region = "above_prompt_box"
+# The finished turn contains a decision ask ("Decision(s) for you", "you need to decide",
+# "your call", "need your OK/approval/input", "waiting on/for you"); only indented message lines
+# may sit between it and the done summary, so it must belong to the final message.
+regex = ['(?im)^[ \t]+[^\n]*?(?:decisions? for you|you need to decide|need you to decide|for you to decide|your call|need your (?:ok|okay|approval|go-ahead|input)|waiting (?:on|for) you)\b[^\n]*(?:\n(?:[ \t]+[^\n]*)?)*\n[\x{002A}\x{00B7}\x{2722}\x{2736}\x{273B}\x{273D}][ \t]+\S+ for [^\n]*(?:\n(?:[ \t※❯─][^\n]*|●[ \t]+(?:Compacted while idle|Task [^\n]* completed in background)[^\n]*)?)*\z']
 
 [[rules]]
 id = "background_mcp_task_working"
@@ -101,10 +146,11 @@ priority = 980
 region = "whole_recent"
 visible_blocker = true
 
-# Bind every control to the same footer, allowing wrapping between words.
+# Bind every control to the same footer, allowing wrapping between words and extra
+# "· <hint>" segments (e.g. "n to add notes · Tab to switch questions") before esc.
 # After the name divider, accept only a counted task panel with marked rows
 # and optional pending overflow. Free-form activity can be newer output (#4573).
-regex = ['(?i)(?:^|\n)[ \t]*enter\s+to\s+(?:confirm|select\s+·\s+(?:(?:tab/arrow|arrow)\s+keys|arrows|↑/↓|↑↓)\s+to\s+navigate)\s+·\s+esc\s+to\s+cancel[ \t]*\n(?:[ \t]*\n)*[ \t]*─{3,}[^\n]*(?:\n(?:[ \t]*\n)*[ \t]+\d+ tasks? \(\d+ done, (?:\d+ in progress, )?\d+ open\)(?:\n[ \t]+[◻◼✔][ \t]+[^\n]+)+(?:\n[ \t]+…[ \t]+\+\d+[ \t]+pending)?)?(?:\n[ \t]*)*\z']
+regex = ['(?i)(?:^|\n)[ \t]*enter\s+to\s+(?:confirm|select\s+·\s+(?:(?:tab/arrow|arrow)\s+keys|arrows|↑/↓|↑↓)\s+to\s+navigate)(?:\s+·\s+[^·]{1,60}?)*\s+·\s+esc\s+to\s+cancel[ \t]*\n(?:[ \t]*\n)*[ \t]*─{3,}[^\n]*(?:\n(?:[ \t]*\n)*[ \t]+\d+ tasks? \(\d+ done, (?:\d+ in progress, )?\d+ open\)(?:\n[ \t]+[◻◼✔][ \t]+[^\n]+)+(?:\n[ \t]+…[ \t]+\+\d+[ \t]+pending)?)?(?:\n[ \t]*)*\z']
 
 [[rules]]
 id = "dynamic_workflow_prompt"
