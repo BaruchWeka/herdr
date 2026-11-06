@@ -133,6 +133,8 @@ pub struct TerminalState {
     pub fallback_state: AgentState,
     fallback_visible_blocker: bool,
     fallback_observed_at: Option<Instant>,
+    /// Badge of the screen rule behind `fallback_state`, as last published by the detector.
+    screen_badge: Option<crate::detect::StatusBadge>,
     pub hook_authority: Option<HookAuthority>,
     pub agent_metadata: HashMap<String, AgentMetadata>,
     pub metadata_tokens: crate::metadata_tokens::MetadataTokens,
@@ -173,6 +175,7 @@ impl TerminalState {
             fallback_state: AgentState::Unknown,
             fallback_visible_blocker: false,
             fallback_observed_at: None,
+            screen_badge: None,
             hook_authority: None,
             agent_metadata: HashMap::new(),
             metadata_tokens: crate::metadata_tokens::MetadataTokens::default(),
@@ -354,6 +357,19 @@ impl TerminalState {
             Instant::now(),
         )
         .effective_state_change
+    }
+
+    pub fn set_screen_badge(&mut self, badge: Option<crate::detect::StatusBadge>) -> bool {
+        let changed = self.screen_badge != badge;
+        self.screen_badge = badge;
+        changed
+    }
+
+    /// The badge to draw for this terminal: only while the screen state it decorates is
+    /// both the detector's state and the effective state (no hook or other source won).
+    pub fn status_badge(&self) -> Option<crate::detect::StatusBadge> {
+        self.screen_badge
+            .filter(|badge| badge.state() == self.fallback_state && badge.state() == self.state)
     }
 
     pub fn set_detected_state_with_screen_signals_at(
@@ -2613,6 +2629,7 @@ mod tests {
             visible_idle: false,
             visible_blocker: false,
             visible_working: false,
+            badge: None,
         };
 
         assert_eq!(stabilize_agent_detection(detection), AgentState::Idle);
@@ -3992,6 +4009,38 @@ mod tests {
 
         assert_eq!(terminal.fallback_state, AgentState::Working);
         assert_eq!(terminal.state, AgentState::Working);
+    }
+
+    #[test]
+    fn status_badge_only_decorates_the_screen_state_while_it_is_effective() {
+        let now = Instant::now();
+        let mut terminal = test_terminal();
+        terminal.set_detected_state(Some(Agent::Claude), AgentState::Working);
+        assert!(terminal.set_screen_badge(Some(crate::detect::StatusBadge::Cron)));
+        assert!(!terminal.set_screen_badge(Some(crate::detect::StatusBadge::Cron)));
+        assert_eq!(
+            terminal.status_badge(),
+            Some(crate::detect::StatusBadge::Cron)
+        );
+
+        // A badge for another state is never drawn.
+        terminal.set_screen_badge(Some(crate::detect::StatusBadge::Question));
+        assert_eq!(terminal.status_badge(), None);
+        terminal.set_screen_badge(Some(crate::detect::StatusBadge::Cron));
+
+        // Another source owning the effective state hides the screen badge.
+        terminal.set_hook_authority_at(
+            "custom:test".into(),
+            "claude".into(),
+            AgentState::Idle,
+            None,
+            None,
+            None,
+            now,
+        );
+        assert_eq!(terminal.fallback_state, AgentState::Working);
+        assert_eq!(terminal.state, AgentState::Idle);
+        assert_eq!(terminal.status_badge(), None);
     }
 
     #[test]

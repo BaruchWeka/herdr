@@ -231,6 +231,15 @@ class AgentDetectionManifestCheckTests(unittest.TestCase):
             with self.assertRaisesRegex(check.CheckError, "requires min_engine_version 3"):
                 check.load_manifest_dir(bundled, engine_version=3)
 
+    def test_badge_must_be_known_and_match_its_state(self):
+        for badge, state in (("question", "blocked"), ("monitor", "working"), ("cron", "working")):
+            rule = {"id": "test", "state": state, "badge": badge, "contains": ["ready"]}
+            check.validate_rule(Path("test.toml"), 0, rule, {"gates": 0, "matchers": 0})
+        for badge, state in (("question", "working"), ("cron", "blocked"), ("sparkle", "working")):
+            rule = {"id": "test", "state": state, "badge": badge, "contains": ["ready"]}
+            with self.assertRaisesRegex(check.CheckError, "badge"):
+                check.validate_rule(Path("test.toml"), 0, rule, {"gates": 0, "matchers": 0})
+
     def test_top_non_empty_lines_requires_canonical_positive_bounded_count(self):
         base_rule = {
             "id": "test",

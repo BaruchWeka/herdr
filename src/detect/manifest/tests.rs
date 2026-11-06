@@ -907,3 +907,81 @@ contains = ["active"]
 "#;
     assert!(parse_manifest(manifest).is_err());
 }
+
+#[test]
+fn rule_badge_rides_on_the_match_and_detection() {
+    with_manifest_dirs("rule-badge", || {
+        write_local_codex(&rules_manifest(
+            r#"
+[[rules]]
+id = "plain"
+state = "working"
+priority = 10
+contains = ["plain-marker"]
+
+[[rules]]
+id = "background"
+state = "working"
+priority = 5
+badge = "cron"
+contains = ["background-marker"]
+"#,
+        ));
+
+        let badged = explain(Agent::Codex, "background-marker");
+        assert_eq!(
+            badged.matched_rule.as_ref().and_then(|rule| rule.badge),
+            Some(StatusBadge::Cron)
+        );
+        assert_eq!(
+            explain_to_json_value(&badged)["matched_rule"]["badge"],
+            "cron"
+        );
+        assert_eq!(
+            detect(Agent::Codex, "background-marker").badge,
+            Some(StatusBadge::Cron)
+        );
+
+        // A higher-priority unbadged rule wins, and its match carries no badge.
+        let plain = detect(Agent::Codex, "background-marker plain-marker");
+        assert_eq!(plain.state, AgentState::Working);
+        assert_eq!(plain.badge, None);
+
+        // The idle fallback never carries a badge.
+        assert_eq!(detect(Agent::Codex, "nothing").badge, None);
+    });
+}
+
+#[test]
+fn rule_badge_must_decorate_its_own_state() {
+    for (state, badge) in [
+        ("working", "question"),
+        ("blocked", "monitor"),
+        ("idle", "cron"),
+    ] {
+        assert!(
+            parse_manifest(&rules_manifest(&format!(
+                "[[rules]]\nid = \"r\"\nstate = \"{state}\"\nbadge = \"{badge}\"\ncontains = [\"x\"]\n"
+            )))
+            .is_err(),
+            "{badge} on {state} must be rejected"
+        );
+    }
+    assert!(parse_manifest(&rules_manifest(
+        "[[rules]]\nid = \"r\"\nstate = \"working\"\nbadge = \"sparkle\"\ncontains = [\"x\"]\n"
+    ))
+    .is_err());
+    for (state, badge) in [
+        ("blocked", "question"),
+        ("working", "monitor"),
+        ("working", "cron"),
+    ] {
+        assert!(
+            parse_manifest(&rules_manifest(&format!(
+                "[[rules]]\nid = \"r\"\nstate = \"{state}\"\nbadge = \"{badge}\"\ncontains = [\"x\"]\n"
+            )))
+            .is_ok(),
+            "{badge} on {state} must be accepted"
+        );
+    }
+}

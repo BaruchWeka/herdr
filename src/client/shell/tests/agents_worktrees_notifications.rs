@@ -1682,3 +1682,46 @@ fn semantic_notifications_use_client_policy_and_stable_navigation_targets() {
     assert!(state.visible_notification.is_none());
     assert_eq!(state.pending_notifications.len(), 1);
 }
+
+#[test]
+fn badged_status_icon_replaces_only_the_state_it_decorates() {
+    use crate::api::schema::AgentStatus;
+    use crate::config::StatusIndicatorStyle;
+    use crate::detect::StatusBadge;
+
+    for style in [StatusIndicatorStyle::Symbols, StatusIndicatorStyle::Dots] {
+        assert_eq!(
+            badged_status_icon(AgentStatus::Blocked, Some(StatusBadge::Question), style),
+            "?"
+        );
+        assert_eq!(
+            badged_status_icon(AgentStatus::Working, Some(StatusBadge::Monitor), style),
+            "m"
+        );
+        assert_eq!(
+            badged_status_icon(AgentStatus::Working, Some(StatusBadge::Cron), style),
+            "◷"
+        );
+        for (status, badge) in [
+            (AgentStatus::Working, Some(StatusBadge::Question)),
+            (AgentStatus::Blocked, Some(StatusBadge::Cron)),
+            (AgentStatus::Idle, Some(StatusBadge::Monitor)),
+            (AgentStatus::Done, Some(StatusBadge::Question)),
+            (AgentStatus::Working, None),
+        ] {
+            assert_eq!(
+                badged_status_icon(status, badge, style),
+                status_icon(status, style)
+            );
+        }
+    }
+    let tokens = vec![
+        ("other".to_string(), "x".to_string()),
+        (StatusBadge::TOKEN_KEY.to_string(), "monitor".to_string()),
+    ];
+    assert_eq!(status_badge_token(&tokens), Some(StatusBadge::Monitor));
+    assert_eq!(
+        status_badge_token(&[(StatusBadge::TOKEN_KEY.to_string(), "bogus".to_string())]),
+        None
+    );
+}

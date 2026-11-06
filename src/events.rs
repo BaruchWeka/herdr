@@ -101,6 +101,11 @@ pub enum AppEvent {
         process_exited: bool,
         observed_at: Instant,
     },
+    /// The screen-rule badge decorating the detected state changed in a pane.
+    ScreenBadgeChanged {
+        pane_id: PaneId,
+        badge: Option<crate::detect::StatusBadge>,
+    },
     /// Hook-authoritative agent state was reported for a pane.
     HookStateReported {
         pane_id: PaneId,

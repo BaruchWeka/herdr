@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::detect::AgentState;
+use crate::detect::{AgentState, StatusBadge};
 use crate::layout::PaneId;
 use crate::terminal::{TerminalId, TerminalState};
 
@@ -74,12 +74,43 @@ impl Workspace {
             .unwrap_or((AgentState::Unknown, true))
     }
 
+    /// Badge for a workspace whose aggregate state is `state`: among the panes in that
+    /// state, a plain (unbadged) pane wins, then question, monitor, cron.
+    pub fn aggregate_status_badge(
+        &self,
+        terminals: &HashMap<TerminalId, TerminalState>,
+        state: AgentState,
+    ) -> Option<StatusBadge> {
+        let mut best: Option<StatusBadge> = None;
+        for terminal in self
+            .tabs
+            .iter()
+            .flat_map(|tab| tab.panes.values())
+            .filter_map(|pane| terminals.get(&pane.attached_terminal_id))
+            .filter(|terminal| terminal.state == state)
+        {
+            let badge = terminal.status_badge()?;
+            if best.is_none_or(|current| badge_rank(badge) < badge_rank(current)) {
+                best = Some(badge);
+            }
+        }
+        best
+    }
+
     pub fn pane_details(&self, terminals: &HashMap<TerminalId, TerminalState>) -> Vec<PaneDetail> {
         self.tabs
             .iter()
             .enumerate()
             .flat_map(|(tab_idx, tab)| tab.pane_details(terminals, tab_idx))
             .collect()
+    }
+}
+
+fn badge_rank(badge: StatusBadge) -> u8 {
+    match badge {
+        StatusBadge::Question => 0,
+        StatusBadge::Monitor => 1,
+        StatusBadge::Cron => 2,
     }
 }
 
@@ -154,6 +185,70 @@ mod tests {
 
         assert_eq!(state, AgentState::Idle);
         assert!(!seen);
+    }
+
+    #[test]
+    fn aggregate_status_badge_prefers_plain_then_question_monitor_cron() {
+        use crate::detect::StatusBadge;
+
+        let mut ws = Workspace::test_new("test");
+        let second = ws.test_split(Direction::Horizontal);
+        let third = ws.test_split(Direction::Vertical);
+        let first = ws.tabs[0]
+            .panes
+            .keys()
+            .find(|id| **id != second && **id != third)
+            .copied()
+            .unwrap();
+        let terminal_with = |ws: &Workspace, pane, state, badge| {
+            let mut terminal = terminal_for_pane(ws, pane);
+            terminal.set_detected_state(Some(Agent::Claude), state);
+            terminal.set_screen_badge(badge);
+            terminal
+        };
+        let build = |panes: [(PaneId, AgentState, Option<StatusBadge>); 3]| {
+            panes
+                .into_iter()
+                .map(|(pane, state, badge)| {
+                    let terminal = terminal_with(&ws, pane, state, badge);
+                    (terminal.id.clone(), terminal)
+                })
+                .collect::<HashMap<_, _>>()
+        };
+
+        let terminals = build([
+            (first, AgentState::Working, Some(StatusBadge::Cron)),
+            (second, AgentState::Working, Some(StatusBadge::Monitor)),
+            (third, AgentState::Idle, None),
+        ]);
+        assert_eq!(
+            ws.aggregate_status_badge(&terminals, AgentState::Working),
+            Some(StatusBadge::Monitor)
+        );
+
+        let terminals = build([
+            (first, AgentState::Working, Some(StatusBadge::Cron)),
+            (second, AgentState::Working, None),
+            (third, AgentState::Working, Some(StatusBadge::Monitor)),
+        ]);
+        assert_eq!(
+            ws.aggregate_status_badge(&terminals, AgentState::Working),
+            None
+        );
+
+        let terminals = build([
+            (first, AgentState::Blocked, Some(StatusBadge::Question)),
+            (second, AgentState::Working, Some(StatusBadge::Cron)),
+            (third, AgentState::Idle, None),
+        ]);
+        assert_eq!(
+            ws.aggregate_status_badge(&terminals, AgentState::Blocked),
+            Some(StatusBadge::Question)
+        );
+        assert_eq!(
+            ws.aggregate_status_badge(&terminals, AgentState::Idle),
+            None
+        );
     }
 
     #[test]

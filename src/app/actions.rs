@@ -1488,6 +1488,13 @@ impl AppState {
                 })
                 .into_iter()
                 .collect(),
+            AppEvent::ScreenBadgeChanged { pane_id, badge } => self
+                .update_terminal_state(pane_id, |terminal| {
+                    terminal.set_screen_badge(badge);
+                    None
+                })
+                .into_iter()
+                .collect(),
             AppEvent::HookStateReported {
                 pane_id,
                 source,

@@ -196,6 +196,31 @@ fn status_icon(
     }
 }
 
+/// The screen-rule badge a server put in a row's token list, if any.
+fn status_badge_token(tokens: &[(String, String)]) -> Option<crate::detect::StatusBadge> {
+    tokens
+        .iter()
+        .find(|(key, _)| key == crate::detect::StatusBadge::TOKEN_KEY)
+        .and_then(|(_, value)| crate::detect::StatusBadge::parse(value))
+}
+
+/// `status_icon`, with the badge glyph replacing it when the badge decorates `status`.
+/// Same glyph in both indicator styles: the badge is the point of the indicator.
+fn badged_status_icon(
+    status: crate::api::schema::AgentStatus,
+    badge: Option<crate::detect::StatusBadge>,
+    style: crate::config::StatusIndicatorStyle,
+) -> &'static str {
+    use crate::api::schema::AgentStatus;
+    use crate::detect::StatusBadge;
+    match (status, badge) {
+        (AgentStatus::Blocked, Some(StatusBadge::Question)) => "?",
+        (AgentStatus::Working, Some(StatusBadge::Monitor)) => "m",
+        (AgentStatus::Working, Some(StatusBadge::Cron)) => "◷",
+        _ => status_icon(status, style),
+    }
+}
+
 fn status_dot(status: crate::api::schema::AgentStatus) -> &'static str {
     status_icon(status, crate::config::StatusIndicatorStyle::Dots)
 }

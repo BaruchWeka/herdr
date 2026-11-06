@@ -36,6 +36,51 @@ pub struct AgentDetection {
     /// activity is the normal working authority; this remains diagnostic
     /// metadata and for non-PTY fallback paths.
     pub visible_working: bool,
+    /// Presentation hint from the matched manifest rule, valid only for `state`.
+    pub badge: Option<StatusBadge>,
+}
+
+/// Why a pane is in its detected state, when a manifest rule says so. Clients use it
+/// to draw a distinct status glyph; it never changes the state itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StatusBadge {
+    /// Blocked on a question or decision the agent asked in its finished turn.
+    Question,
+    /// Working only because a background monitor is still running.
+    Monitor,
+    /// Working only because a scheduled job is pending.
+    Cron,
+}
+
+impl StatusBadge {
+    /// Reserved metadata token key carrying the badge to clients.
+    pub const TOKEN_KEY: &'static str = "herdr.badge";
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Question => "question",
+            Self::Monitor => "monitor",
+            Self::Cron => "cron",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "question" => Some(Self::Question),
+            "monitor" => Some(Self::Monitor),
+            "cron" => Some(Self::Cron),
+            _ => None,
+        }
+    }
+
+    /// The state this badge decorates. A badge paired with any other state is ignored.
+    pub fn state(self) -> AgentState {
+        match self {
+            Self::Question => AgentState::Blocked,
+            Self::Monitor | Self::Cron => AgentState::Working,
+        }
+    }
 }
 
 /// Which agent we detected running in a pane.
@@ -315,6 +360,7 @@ pub fn detect_agent_with_osc(
             visible_idle: false,
             visible_blocker: false,
             visible_working: false,
+            badge: None,
         };
     };
     manifest::detect_with_osc(

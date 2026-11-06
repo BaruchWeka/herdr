@@ -1,5 +1,5 @@
 id = "claude"
-version = "2026.11.06.1"
+version = "2026.11.06.3"
 min_engine_version = 2
 updated_at = "2026-11-06T00:00:00Z"
 aliases = ["claude-code"]
@@ -35,7 +35,8 @@ line_regex = ['^\s*[\x{002A}\x{00B7}\x{2722}\x{2736}\x{273B}\x{273D}]\s+Waiting 
 [[rules]]
 id = "background_monitor_working"
 state = "working"
-priority = 965
+priority = 966
+badge = "monitor"
 region = "above_prompt_box"
 visible_working = true
 # Latest turn summary while a Monitor task is still pending, e.g.
@@ -47,6 +48,7 @@ regex = ['(?m)^[\x{002A}\x{00B7}\x{2722}\x{2736}\x{273B}\x{273D}][ \t]+\S[^\n]*Â
 id = "session_crons_working"
 state = "working"
 priority = 965
+badge = "cron"
 region = "after_last_horizontal_rule"
 visible_working = true
 # Footer line from the local session-crons Claude mod, rendered below the prompt box,
@@ -56,8 +58,9 @@ line_regex = ['^\s*\x{26A0}\s+session-crons:\s+crons:[1-9]\d*(?:\s|$)']
 [[rules]]
 id = "pending_question_blocked"
 state = "blocked"
-# Above background monitor/cron working (965): a pending ask needs the user more.
+# Above background monitor (966) and cron (965) working: a pending ask needs the user more.
 priority = 967
+badge = "question"
 region = "above_prompt_box"
 # The finished turn's last line contains a question ("?" at the end or before a space,
 # so URL query strings don't count), followed by the column-zero
@@ -69,8 +72,9 @@ regex = ['\?(?:[ \t][^\n]*)?\n(?:[ \t]*\n)*[\x{002A}\x{00B7}\x{2722}\x{2736}\x{2
 [[rules]]
 id = "pending_decision_blocked"
 state = "blocked"
-# Above background monitor/cron working (965): a pending ask needs the user more.
+# Above background monitor (966) and cron (965) working: a pending ask needs the user more.
 priority = 967
+badge = "question"
 region = "above_prompt_box"
 # The finished turn contains a decision ask ("Decision(s) for you", "you need to decide",
 # "your call", "need your OK/approval/input", "waiting on/for you"); only indented message lines

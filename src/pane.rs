@@ -333,6 +333,29 @@ async fn publish_codex_prompt_observation(
     }
 }
 
+/// Sends the screen badge when it changes. Skip-state screens never reach here, so a
+/// transcript viewer keeps the previous badge just as it keeps the previous state.
+async fn publish_screen_badge_change(
+    state_events: &mpsc::Sender<AppEvent>,
+    pane_id: PaneId,
+    detection: &crate::detect::AgentDetection,
+    last_badge: &mut Option<crate::detect::StatusBadge>,
+) {
+    let badge = detection
+        .badge
+        .filter(|badge| badge.state() == detection.state);
+    if badge == *last_badge {
+        return;
+    }
+    *last_badge = badge;
+    if let Err(err) = state_events
+        .send(AppEvent::ScreenBadgeChanged { pane_id, badge })
+        .await
+    {
+        warn!(pane = pane_id.raw(), %err, "failed to deliver screen badge change");
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct AgentDetectionPublishUpdate {
     state: AgentState,
@@ -951,6 +974,7 @@ fn spawn_basic_detection_task(
         let mut last_visible_idle = false;
         let mut last_visible_blocker = false;
         let mut last_visible_working = false;
+        let mut last_screen_badge: Option<crate::detect::StatusBadge> = None;
         let mut last_visible_signal_refresh = None;
         let mut last_process_check = std::time::Instant::now();
         let mut last_foreground_pgid = None;
@@ -1199,6 +1223,13 @@ fn spawn_basic_detection_task(
                 pending_idle.clear();
                 continue;
             };
+            publish_screen_badge_change(
+                &state_events,
+                pane_id,
+                &screen_detection,
+                &mut last_screen_badge,
+            )
+            .await;
             sync_content_change_acquisition(
                 agent_presence.current_agent(),
                 suppressed_agent,
@@ -2885,6 +2916,7 @@ impl PaneRuntime {
                 let mut pending_restore_probe = initial_state.detected_agent.is_some();
                 let mut last_visible_blocker = false;
                 let mut last_visible_working = false;
+                let mut last_screen_badge: Option<crate::detect::StatusBadge> = None;
                 let mut last_visible_signal_refresh = None;
                 let mut last_detection_text = DetectionTextCache::default();
                 let mut last_screen_scan_detection_content_seq = None;
@@ -3208,6 +3240,13 @@ impl PaneRuntime {
                         pending_idle.clear();
                         continue;
                     };
+                    publish_screen_badge_change(
+                        &state_events,
+                        pane_id,
+                        &screen_detection,
+                        &mut last_screen_badge,
+                    )
+                    .await;
                     sync_content_change_acquisition(
                         agent_presence.current_agent(),
                         suppressed_agent,
@@ -6744,6 +6783,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn screen_badge_is_published_only_when_it_changes() {
+        use crate::detect::StatusBadge;
+
+        let (tx, mut rx) = mpsc::channel(8);
+        let pane_id = PaneId::from_raw(7);
+        let detection = |state, badge| crate::detect::AgentDetection {
+            state,
+            skip_state_update: false,
+            visible_idle: false,
+            visible_blocker: false,
+            visible_working: false,
+            badge,
+        };
+        let mut last = None;
+        for (state, badge) in [
+            (AgentState::Working, Some(StatusBadge::Cron)),
+            (AgentState::Working, Some(StatusBadge::Cron)),
+            (AgentState::Working, Some(StatusBadge::Monitor)),
+            // A badge for another state is dropped, which clears the published one.
+            (AgentState::Idle, Some(StatusBadge::Monitor)),
+            (AgentState::Idle, None),
+        ] {
+            publish_screen_badge_change(&tx, pane_id, &detection(state, badge), &mut last).await;
+        }
+        drop(tx);
+        let mut delivered = Vec::new();
+        while let Some(event) = rx.recv().await {
+            match event {
+                AppEvent::ScreenBadgeChanged {
+                    pane_id: delivered_pane,
+                    badge,
+                } if delivered_pane == pane_id => delivered.push(badge),
+                _ => panic!("unexpected event"),
+            }
+        }
+        assert_eq!(
+            delivered,
+            vec![Some(StatusBadge::Cron), Some(StatusBadge::Monitor), None]
+        );
+    }
+
+    #[tokio::test]
     async fn codex_prompt_observation_revokes_on_working_or_skipped_screen() {
         let (tx, mut rx) = mpsc::channel(4);
         let pane_id = PaneId::from_raw(42);
@@ -6753,6 +6834,7 @@ mod tests {
             visible_idle: false,
             visible_blocker: false,
             visible_working: false,
+            badge: None,
         };
         let mut last_ready = false;
         let prompt = "› Ask Codex to do anything";

@@ -23,7 +23,7 @@ pub(super) fn render_collapsed(
             rect.width,
             &format!(
                 "{initial}{}",
-                status_icon(row.agent.status, config.status_indicators)
+                badged_status_icon(row.agent.status, row.agent.badge, config.status_indicators)
             ),
             Style::default()
                 .fg(if row.stale {

@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use super::{
     agent_label, manifest_update::ManifestVersion, parse_agent_label, Agent, AgentDetection,
-    AgentState,
+    AgentState, StatusBadge,
 };
 
 pub const DEFAULT_KNOWN_AGENT_IDLE_FALLBACK: &str = "default_known_agent_idle_fallback";
@@ -96,6 +96,7 @@ pub struct MatchedRule {
     pub priority: i32,
     pub region: String,
     pub state: AgentState,
+    pub badge: Option<StatusBadge>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,6 +168,8 @@ struct ManifestRule {
     visible_working: bool,
     #[serde(default)]
     skip_state_update: bool,
+    #[serde(default)]
+    badge: Option<StatusBadge>,
     #[serde(default)]
     all: Vec<ManifestGate>,
     #[serde(default)]
@@ -424,6 +427,7 @@ impl DetectionExplain {
             visible_idle: self.visible_idle,
             visible_blocker: self.visible_blocker,
             visible_working: self.visible_working,
+            badge: self.matched_rule.as_ref().and_then(|rule| rule.badge),
         }
     }
 }
@@ -496,6 +500,7 @@ fn evaluate_loaded_manifest(
             priority: rule.priority,
             region: region_name,
             state,
+            badge: rule.badge.filter(|badge| badge.state() == state),
         }),
         screen_detection_skipped: false,
         visible_idle: rule.visible_idle && state == AgentState::Idle,
@@ -820,12 +825,16 @@ pub fn agent_state_label(state: AgentState) -> &'static str {
 
 pub fn explain_to_json_value(explain: &DetectionExplain) -> serde_json::Value {
     let matched_rule = explain.matched_rule.as_ref().map(|rule| {
-        serde_json::json!({
+        let mut value = serde_json::json!({
             "id": rule.id,
             "priority": rule.priority,
             "region": rule.region,
             "state": agent_state_label(rule.state),
-        })
+        });
+        if let (Some(badge), Some(object)) = (rule.badge, value.as_object_mut()) {
+            object.insert("badge".to_string(), badge.as_str().into());
+        }
+        value
     });
     let evaluated_rules: Vec<_> = explain
         .evaluated_rules
@@ -939,6 +948,16 @@ fn validate_manifest(manifest: &AgentManifest) -> Result<(), String> {
                 return Err(format!(
                     "rule {} uses skip_state_update with visible state evidence",
                     rule.id
+                ));
+            }
+        }
+        if let Some(badge) = rule.badge {
+            if rule.state.map(AgentState::from) != Some(badge.state()) {
+                return Err(format!(
+                    "rule {} uses badge = \"{}\" without state = \"{}\"",
+                    rule.id,
+                    badge.as_str(),
+                    agent_state_label(badge.state())
                 ));
             }
         }

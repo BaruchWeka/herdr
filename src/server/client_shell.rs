@@ -62,6 +62,11 @@ pub(super) fn snapshot_with_completions(
         .enumerate()
         .map(|(workspace_index, (workspace, state))| {
             let mut tokens = workspace.tokens.into_iter().collect::<Vec<_>>();
+            set_badge_token(
+                &mut tokens,
+                badged_state(workspace.agent_status)
+                    .and_then(|status| state.aggregate_status_badge(&app.state.terminals, status)),
+            );
             tokens.sort_by(|left, right| left.0.cmp(&right.0));
             let workspace_id = workspace.workspace_id;
             let active_tab_id = location
@@ -157,6 +162,16 @@ pub(super) fn snapshot_with_completions(
             let mut state_labels = agent.state_labels.into_iter().collect::<Vec<_>>();
             state_labels.sort_by(|left, right| left.0.cmp(&right.0));
             let mut tokens = agent.tokens.into_iter().collect::<Vec<_>>();
+            set_badge_token(
+                &mut tokens,
+                app.parse_pane_id(&pane_id)
+                    .and_then(|(workspace_index, pane_id)| {
+                        let workspace = app.state.workspaces.get(workspace_index)?;
+                        let pane = workspace.pane_state(pane_id)?;
+                        app.state.terminals.get(&pane.attached_terminal_id)
+                    })
+                    .and_then(|terminal| terminal.status_badge()),
+            );
             tokens.sort_by(|left, right| left.0.cmp(&right.0));
             protocol::ClientShellAgent {
                 pane_id,
@@ -281,6 +296,29 @@ pub(super) struct RenderedPaneSurface {
 pub(super) enum SurfaceRenderDeferred {
     Synchronized,
     Changed,
+}
+
+/// Only states that a badge can decorate; `Done` is idle-unseen and never badged.
+fn badged_state(status: crate::api::schema::AgentStatus) -> Option<crate::detect::AgentState> {
+    match status {
+        crate::api::schema::AgentStatus::Working => Some(crate::detect::AgentState::Working),
+        crate::api::schema::AgentStatus::Blocked => Some(crate::detect::AgentState::Blocked),
+        crate::api::schema::AgentStatus::Idle
+        | crate::api::schema::AgentStatus::Done
+        | crate::api::schema::AgentStatus::Unknown => None,
+    }
+}
+
+/// The badge rides in the existing token list so the frozen snapshot codec is unchanged.
+/// The reserved key is always server-owned: a user metadata token claiming it is dropped.
+fn set_badge_token(tokens: &mut Vec<(String, String)>, badge: Option<crate::detect::StatusBadge>) {
+    tokens.retain(|(key, _)| key != crate::detect::StatusBadge::TOKEN_KEY);
+    if let Some(badge) = badge {
+        tokens.push((
+            crate::detect::StatusBadge::TOKEN_KEY.to_string(),
+            badge.as_str().to_string(),
+        ));
+    }
 }
 
 pub(super) fn render_pane_surface(
@@ -628,6 +666,78 @@ fn split_hit_rect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn snapshot_carries_screen_badge_in_agent_and_workspace_tokens() {
+        let (_api_tx, api_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = crate::app::App::new(
+            &crate::config::Config::default(),
+            crate::app::AppPolicy::TEST,
+            None,
+            api_rx,
+            crate::api::EventHub::default(),
+        );
+        app.state.workspaces = vec![
+            crate::workspace::Workspace::test_new("badged"),
+            crate::workspace::Workspace::test_new("plain"),
+        ];
+        app.state.active = Some(0);
+        app.state.ensure_test_terminals();
+        let badged_terminal = app.state.workspaces[0].tabs[0]
+            .panes
+            .values()
+            .next()
+            .map(|pane| pane.attached_terminal_id.clone())
+            .expect("badged pane");
+        for (id, terminal) in app.state.terminals.iter_mut() {
+            terminal.set_detected_state(
+                Some(crate::detect::Agent::Claude),
+                crate::detect::AgentState::Working,
+            );
+            // A user metadata token cannot spoof or duplicate the reserved key.
+            terminal.metadata_tokens.patch(
+                [(
+                    crate::detect::StatusBadge::TOKEN_KEY.to_string(),
+                    Some("question".to_string()),
+                )]
+                .into(),
+                None,
+                std::time::Instant::now(),
+            );
+            if *id == badged_terminal {
+                terminal.set_screen_badge(Some(crate::detect::StatusBadge::Cron));
+                terminal.metadata_tokens.patch(
+                    [(
+                        crate::detect::StatusBadge::TOKEN_KEY.to_string(),
+                        Some("question".to_string()),
+                    )]
+                    .into(),
+                    None,
+                    std::time::Instant::now(),
+                );
+            }
+        }
+
+        let snapshot = snapshot(&app, "boot", 1, None, None);
+        let badge_tokens = |tokens: &[(String, String)]| {
+            tokens
+                .iter()
+                .filter(|(key, _)| key == crate::detect::StatusBadge::TOKEN_KEY)
+                .map(|(_, value)| value.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(snapshot.agents.len(), 2);
+        for agent in &snapshot.agents {
+            let expected = if agent.workspace_id == snapshot.workspaces[0].workspace_id {
+                vec!["cron".to_string()]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(badge_tokens(&agent.tokens), expected);
+        }
+        assert_eq!(badge_tokens(&snapshot.workspaces[0].tokens), vec!["cron"]);
+        assert!(badge_tokens(&snapshot.workspaces[1].tokens).is_empty());
+    }
 
     #[tokio::test(flavor = "current_thread")]
     async fn snapshot_metadata_skips_scroll_reads_and_preserves_public_session_data() {

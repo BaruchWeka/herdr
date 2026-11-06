@@ -26,6 +26,7 @@ RULE_KEYS = {
     "visible_blocker",
     "visible_working",
     "skip_state_update",
+    "badge",
     "all",
     "any",
     "not",
@@ -35,6 +36,7 @@ RULE_KEYS = {
 }
 GATE_KEYS = {"all", "any", "not", "contains", "regex", "line_regex"}
 STATES = {"idle", "working", "blocked", "unknown"}
+BADGE_STATES = {"question": "blocked", "monitor": "working", "cron": "working"}
 REGION_RE = re.compile(
     r"^(whole_recent|whole_recent_without_current_prompt_marker|after_last_prompt_marker|"
     r"before_current_prompt_marker|current_prompt_block_marker|after_current_prompt_block_marker|"
@@ -183,6 +185,14 @@ def validate_rule(path: Path, index: int, rule: object, complexity: dict[str, in
         and int(count_match.group(1)) > MAX_TOP_REGION_LINE_COUNT
     ):
         raise CheckError(f"{path}: rule {rule_id} has invalid region {region!r}")
+    badge = rule.get("badge")
+    if badge is not None:
+        if badge not in BADGE_STATES:
+            raise CheckError(f"{path}: rule {rule_id} has invalid badge {badge!r}")
+        if state != BADGE_STATES[badge]:
+            raise CheckError(
+                f"{path}: rule {rule_id} badge {badge} requires state {BADGE_STATES[badge]}"
+            )
     if rule.get("skip_state_update"):
         if state != "unknown":
             raise CheckError(f"{path}: rule {rule_id} skip_state_update requires state unknown")
