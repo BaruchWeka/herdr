@@ -1,7 +1,7 @@
 id = "claude"
-version = "2026.11.06.3"
+version = "2026.11.07.1"
 min_engine_version = 2
-updated_at = "2026-11-06T00:00:00Z"
+updated_at = "2026-11-07T00:00:00Z"
 aliases = ["claude-code"]
 
 [[rules]]
@@ -54,6 +54,16 @@ visible_working = true
 # Footer line from the local session-crons Claude mod, rendered below the prompt box,
 # e.g. "⚠ session-crons: crons:1 next:09:17 in:20h38m". crons:0 means nothing scheduled.
 line_regex = ['^\s*\x{26A0}\s+session-crons:\s+crons:[1-9]\d*(?:\s|$)']
+
+[[rules]]
+id = "background_shell_working"
+state = "working"
+priority = 964
+region = "after_last_horizontal_rule"
+visible_working = true
+# Footer mode line while a background shell task is still running, e.g.
+# "⏵⏵ auto mode on · 1 shell · ← 4 agents". The count disappears when the shell ends.
+line_regex = ['·[ \t]+[1-9]\d*[ \t]+shells?(?:[ \t]|$)']
 
 [[rules]]
 id = "pending_question_blocked"
