@@ -40,9 +40,10 @@ badge = "monitor"
 region = "above_prompt_box"
 visible_working = true
 # Latest turn summary while a Monitor task is still pending, e.g.
-# "✻ Worked for 7s · done 11:25 AM · 1 monitor still running". Recap (※), indented,
+# "✻ Worked for 7s · done 11:25 AM · 1 monitor still running" or
+# "… · 1 shell, 1 monitor still running". Recap (※), indented,
 # and idle-compaction/background-task notices may follow; a later reply ends the match.
-regex = ['(?m)^[\x{002A}\x{00B7}\x{2722}\x{2736}\x{273B}\x{273D}][ \t]+\S[^\n]*·[ \t]+[1-9]\d* monitors? still running[ \t]*(?:\n(?:[ \t※❯─][^\n]*|●[ \t]+(?:Compacted while idle|Task [^\n]* completed in background)[^\n]*)?)*\z']
+regex = ['(?m)^[\x{002A}\x{00B7}\x{2722}\x{2736}\x{273B}\x{273D}][ \t]+\S[^\n]*[·,][ \t]+[1-9]\d* monitors? still running[ \t]*(?:\n(?:[ \t※❯─][^\n]*|●[ \t]+(?:Compacted while idle|Task [^\n]* completed in background)[^\n]*)?)*\z']
 
 [[rules]]
 id = "session_crons_working"
@@ -62,8 +63,8 @@ priority = 964
 region = "after_last_horizontal_rule"
 visible_working = true
 # Footer mode line while a background shell task is still running, e.g.
-# "⏵⏵ auto mode on · 1 shell · ← 4 agents". The count disappears when the shell ends.
-line_regex = ['·[ \t]+[1-9]\d*[ \t]+shells?(?:[ \t]|$)']
+# "⏵⏵ auto mode on · 1 shell · ← 4 agents" or "· 1 shell, 1 monitor ·". The count disappears when the shell ends.
+line_regex = ['·[ \t]+[1-9]\d*[ \t]+shells?(?:[ \t,]|$)']
 
 [[rules]]
 id = "pending_question_blocked"
