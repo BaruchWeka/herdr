@@ -1,5 +1,5 @@
 id = "claude"
-version = "2026.11.08.2"
+version = "2026.12.05.1"
 min_engine_version = 2
 updated_at = "2026-11-08T00:00:00Z"
 aliases = ["claude-code"]
@@ -40,9 +40,10 @@ badge = "monitor"
 region = "above_prompt_box"
 visible_working = true
 # Latest turn summary while a Monitor task is still pending, e.g.
-# "✻ Worked for 7s · done 11:25 AM · 1 monitor still running". Recap (※), indented,
+# "✻ Worked for 7s · done 11:25 AM · 1 monitor still running" or
+# "… · 1 shell, 1 monitor still running". Recap (※), indented,
 # and idle-compaction/background-task notices may follow; a later reply ends the match.
-regex = ['(?m)^[\x{002A}\x{00B7}\x{2722}\x{2736}\x{273B}\x{273D}][ \t]+\S[^\n]*·[ \t]+[1-9]\d* monitors? still running[ \t]*(?:\n(?:[ \t※❯─][^\n]*|●[ \t]+(?:Compacted while idle|Task [^\n]* completed in background)[^\n]*)?)*\z']
+regex = ['(?m)^[\x{002A}\x{00B7}\x{2722}\x{2736}\x{273B}\x{273D}][ \t]+\S[^\n]*[·,][ \t]+[1-9]\d* monitors? still running[ \t]*(?:\n(?:[ \t※❯─][^\n]*|●[ \t]+(?:Compacted while idle|Task [^\n]* completed in background)[^\n]*)?)*\z']
 
 [[rules]]
 id = "session_crons_working"
@@ -58,18 +59,20 @@ line_regex = ['^\s*\x{26A0}\s+session-crons:\s+crons:[1-9]\d*(?:\s|$)']
 [[rules]]
 id = "background_shell_working"
 state = "working"
-priority = 964
+# Above monitor (966), cron and background agents (965): a running shell is active work,
+# so it shows as plain working rather than a waiting badge.
+priority = 967
 region = "after_last_horizontal_rule"
 visible_working = true
 # Footer mode line while a background shell task is still running, e.g.
-# "⏵⏵ auto mode on · 1 shell · ← 4 agents". The count disappears when the shell ends.
-line_regex = ['·[ \t]+[1-9]\d*[ \t]+shells?(?:[ \t]|$)']
+# "⏵⏵ auto mode on · 1 shell · ← 4 agents" or "· 1 shell, 1 monitor ·". The count disappears when the shell ends.
+line_regex = ['·[ \t]+[1-9]\d*[ \t]+shells?(?:[ \t,]|$)']
 
 [[rules]]
 id = "pending_question_blocked"
 state = "blocked"
-# Above background monitor (966) and cron (965) working: a pending ask needs the user more.
-priority = 967
+# Above background shell (967), monitor (966) and cron (965) working: a pending ask needs the user more.
+priority = 968
 badge = "question"
 region = "above_prompt_box"
 # The finished turn's last line contains a question ("?" at the end or before a space,
@@ -82,8 +85,8 @@ regex = ['\?(?:[ \t][^\n]*)?\n(?:[ \t]*\n)*[\x{002A}\x{00B7}\x{2722}\x{2736}\x{2
 [[rules]]
 id = "pending_decision_blocked"
 state = "blocked"
-# Above background monitor (966) and cron (965) working: a pending ask needs the user more.
-priority = 967
+# Above background shell (967), monitor (966) and cron (965) working: a pending ask needs the user more.
+priority = 968
 badge = "question"
 region = "above_prompt_box"
 # The finished turn contains a decision ask ("Decision(s) for you", "you need to decide",
